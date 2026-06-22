@@ -1,0 +1,32 @@
+# infra/playbooks/site.yml
+# Full Cliosphere deploy playbook.
+# Usage:
+#   Mac:   ansible-playbook -i inventory/hosts.yml playbooks/site.yml --limit mac-mathew
+#   WSL2:  ansible-playbook -i inventory/hosts.yml playbooks/site.yml --limit wsl2-dell
+#   VPS:   ansible-playbook -i inventory/hosts.yml playbooks/site.yml --limit vps-oracle
+
+---
+
+- name: Cliosphere workspace setup
+  hosts: all
+  gather_facts: true
+  roles:
+    - workspace
+    - gemini_cli
+
+- name: Render environment files from templates
+  hosts: all
+  gather_facts: false
+  tasks:
+
+    - name: Render .env from group_vars
+      ansible.builtin.template:
+        src: ../templates/env.j2
+        dest: "{{ clio_root }}/.env"
+        mode: "0600"
+
+    - name: Render docker-compose.yml from template
+      ansible.builtin.template:
+        src: ../templates/docker-compose.j2
+        dest: "{{ clio_root }}/docker-compose.yml"
+        mode: "0644"

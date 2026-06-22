@@ -1,0 +1,49 @@
+# roles/claude_desktop/tasks/main.yml
+# Renders claude_desktop_config.json from template.
+# Re-run any time infra_dir is renamed or new MCP servers are added.
+# Requires Claude Desktop restart after changes take effect.
+
+---
+
+- name: Ensure Claude config directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/Library/Application Support/Claude"
+    state: directory
+    mode: "0755"
+
+- name: Render claude_desktop_config.json
+  ansible.builtin.template:
+    src: claude_desktop_config.json.j2
+    dest: "{{ ansible_env.HOME }}/Library/Application Support/Claude/claude_desktop_config.json"
+    mode: "0644"
+  notify: Remind to restart Claude Desktop
+
+- name: Render boot instruction to file
+  ansible.builtin.template:
+    src: claude_desktop_boot_instruction.txt.j2
+    dest: "{{ clio_root }}/platforms/claude_desktop/boot_instruction.txt"
+    mode: "0644"
+
+- name: Display boot instruction for copy-paste
+  ansible.builtin.debug:
+    msg: "{{ lookup('template', 'claude_desktop_boot_instruction.txt.j2') }}"
+
+- name: Verify a2a relay script exists at expected path
+  ansible.builtin.stat:
+    path: "{{ ansible_env.HOME }}/{{ infra_dir }}/mcp/a2a/p2p_relay.py"
+  register: relay_stat
+
+- name: Warn if a2a relay script not found
+  ansible.builtin.debug:
+    msg: "⚠ p2p_relay.py not found at {{ ansible_env.HOME }}/{{ infra_dir }}/mcp/a2a/ — a2a MCP server will fail to start"
+  when: not relay_stat.stat.exists
+
+- name: Verify a2a venv exists at expected path
+  ansible.builtin.stat:
+    path: "{{ ansible_env.HOME }}/{{ infra_dir }}/mcp/a2a/.venv/bin/python3"
+  register: venv_stat
+
+- name: Warn if a2a venv not found
+  ansible.builtin.debug:
+    msg: "⚠ .venv not found at {{ ansible_env.HOME }}/{{ infra_dir }}/mcp/a2a/ — run: cd ~/{{ infra_dir }}/mcp/a2a && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt"
+  when: not venv_stat.stat.exists

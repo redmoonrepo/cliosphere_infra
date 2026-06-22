@@ -1,0 +1,106 @@
+# roles/workspace/tasks/main.yml
+# Idempotent workspace setup for Clio.
+# Creates required state directories and symlinks OpenClaw workspace files
+# from their canonical locations to the flat workspace OpenClaw reads from.
+
+---
+
+- name: Make infra scripts executable
+  ansible.builtin.file:
+    path: "{{ item }}"
+    mode: "0755"
+  loop:
+    - "{{ ansible_env.HOME }}/{{ infra_dir }}/scripts/agent_trigger.sh"
+    - "{{ ansible_env.HOME }}/{{ infra_dir }}/scripts/chmod.sh"
+    - "{{ ansible_env.HOME }}/{{ infra_dir }}/scripts/deploy.sh"
+  ignore_errors: true  # scripts may not all exist yet on first run
+
+- name: Ensure runtime task directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ clio_root }}/runtime/tasks"
+    - "{{ clio_root }}/runtime/logs"
+    - "{{ clio_root }}/runtime/cache"
+
+- name: Ensure state directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
+  loop:
+    - "{{ workspace }}/memory"
+    - "{{ clio_root }}/state/capabilities"
+    - "{{ clio_root }}/state/user"
+    - "{{ clio_root }}/state/knowledge/sources"
+    - "{{ clio_root }}/state/knowledge/chroma_db"
+
+- name: Symlink core files into workspace
+  ansible.builtin.file:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    state: link
+    force: true
+  loop:
+    - src: "{{ clio_root }}/core/AGENTS.md"
+      dest: "{{ workspace }}/AGENTS.md"
+    - src: "{{ clio_root }}/core/SOUL.md"
+      dest: "{{ workspace }}/SOUL.md"
+    - src: "{{ clio_root }}/core/BOOTSTRAP.md"
+      dest: "{{ workspace }}/BOOTSTRAP.md"
+    - src: "{{ workspace }}/memory/MEMORY.md"
+      dest: "{{ workspace }}/MEMORY.md"
+    - src: "{{ clio_root }}/state/user/USER.md"
+      dest: "{{ workspace }}/USER.md"
+
+- name: Symlink openclaw platform files into workspace
+  ansible.builtin.file:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    state: link
+    force: true
+  loop:
+    - src: "{{ clio_root }}/platforms/openclaw/IDENTITY.md"
+      dest: "{{ workspace }}/IDENTITY.md"
+    - src: "{{ clio_root }}/platforms/openclaw/SKILLS.md"
+      dest: "{{ workspace }}/SKILLS.md"
+    - src: "{{ clio_root }}/platforms/openclaw/TOOLS.md"
+      dest: "{{ workspace }}/TOOLS.md"
+  # Skip missing files — IDENTITY/SKILLS/TOOLS may not exist yet on first run
+  ignore_errors: true
+
+- name: Symlink HEARTBEAT.md if present (VPS only)
+  ansible.builtin.file:
+    src: "{{ clio_root }}/platforms/openclaw/HEARTBEAT.md"
+    dest: "{{ workspace }}/HEARTBEAT.md"
+    state: link
+    force: true
+  when: ansible_facts['os_family'] == 'Debian' and lookup('ansible.builtin.fileglob', clio_root + '/platforms/openclaw/HEARTBEAT.md') | length > 0
+
+- name: Verify Ollama is reachable (non-fatal)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:11434/api/tags"
+    method: GET
+    timeout: 3
+  register: ollama_check
+  failed_when: false
+  changed_when: false
+
+- name: Report Ollama status
+  ansible.builtin.debug:
+    msg: "{{ 'Ollama ✓' if ollama_check.status == 200 else '⚠ Ollama unreachable — start with: OLLAMA_HOST=0.0.0.0:11434 ollama serve' }}"
+
+- name: Verify RAG service is reachable (non-fatal)
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:8000/healthz"
+    method: GET
+    timeout: 3
+  register: rag_check
+  failed_when: false
+  changed_when: false
+
+- name: Report RAG status
+  ansible.builtin.debug:
+    msg: "{{ 'RAG service ✓' if rag_check.status == 200 else '⚠ RAG service unreachable — may still be starting' }}"

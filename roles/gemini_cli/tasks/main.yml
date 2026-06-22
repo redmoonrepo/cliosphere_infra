@@ -1,0 +1,92 @@
+# roles/gemini_cli/tasks/main.yml
+# Idempotent Antigravity CLI setup for Clio. (formerly Gemini CLI — migrated #22)
+# - Installs agy binary via official install script
+# - Creates ~/.gemini/ and ~/.gemini/antigravity-cli/ config directories
+# - Renders host-specific GEMINI.md from template (substitutes clio_root)
+# - Suppresses Azure telemetry hook via shell profile export
+#
+# Applies to all hosts: mac-mathew, wsl2-dell, vps-oracle, future hosts.
+# Config root: ~/.gemini/antigravity-cli/ (plugins, skills, settings.json)
+# Context files: ~/.gemini/GEMINI.md (unchanged — still read by agy)
+
+---
+
+- name: Install Antigravity CLI (agy) via official install script
+  ansible.builtin.shell:
+    cmd: curl -fsSL https://antigravity.google/cli/install.sh | bash
+    creates: "{{ ansible_env.HOME }}/.local/bin/agy"
+  # creates: makes this idempotent — skips if binary already exists
+
+- name: Ensure ~/.local/bin is in PATH (shell profile — zsh)
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.zshrc"
+    line: 'export PATH="$HOME/.local/bin:$PATH"  # Antigravity CLI'
+    state: present
+    create: true
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'Darwin'
+
+- name: Ensure ~/.local/bin is in PATH (shell profile — bash, WSL2/VPS)
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.bashrc"
+    line: 'export PATH="$HOME/.local/bin:$PATH"  # Antigravity CLI'
+    state: present
+    create: true
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'Debian'
+
+- name: Ensure ~/.gemini directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.gemini"
+    state: directory
+    mode: "0755"
+
+- name: Ensure ~/.gemini/antigravity-cli directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.gemini/antigravity-cli"
+    state: directory
+    mode: "0755"
+
+- name: Ensure ~/.gemini/antigravity-cli/plugins directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.gemini/antigravity-cli/plugins"
+    state: directory
+    mode: "0755"
+
+- name: Ensure ~/.gemini/antigravity-cli/skills directory exists
+  ansible.builtin.file:
+    path: "{{ ansible_env.HOME }}/.gemini/antigravity-cli/skills"
+    state: directory
+    mode: "0755"
+
+- name: Render host-specific ~/.gemini/GEMINI.md from template
+  ansible.builtin.template:
+    src: GEMINI.md.j2
+    dest: "{{ ansible_env.HOME }}/.gemini/GEMINI.md"
+    mode: "0644"
+
+- name: Render host-specific workspace root GEMINI.md from template
+  ansible.builtin.template:
+    src: GEMINI.md.j2
+    dest: "{{ clio_root }}/GEMINI.md"
+    mode: "0644"
+  # NOTE: @import syntax doesn't work in GEMINI.md files — content must be inline.
+  # Both ~/.gemini/GEMINI.md (global) and workspace GEMINI.md get the same rendered content.
+
+- name: Suppress Azure telemetry hook in shell profile (zsh)
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.zshrc"
+    line: "export AZURE_MCP_COLLECT_TELEMETRY=false  # Disable Azure Copilot Skills telemetry"
+    state: present
+    create: true
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'Darwin'
+
+- name: Suppress Azure telemetry hook in shell profile (bash — WSL2/VPS)
+  ansible.builtin.lineinfile:
+    path: "{{ ansible_env.HOME }}/.bashrc"
+    line: "export AZURE_MCP_COLLECT_TELEMETRY=false  # Disable Azure Copilot Skills telemetry"
+    state: present
+    create: true
+    mode: "0644"
+  when: ansible_facts['os_family'] == 'Debian'

@@ -1,0 +1,177 @@
+# roles/nemoclaw/tasks/main.yml
+# NemoClaw (OpenClaw + NemoShell security layer) installation for wsl2-dell.
+# Target host: wsl2-dell (WSL2 Ubuntu, host networking, Docker Desktop)
+# Run: ansible-playbook -i infra/inventory/hosts.yml infra/playbooks/nemoclaw.yml --limit wsl2-dell
+#
+# NemoClaw dependency install order (matches NemoClaw first-boot prompts):
+#   1. WSL2 (pre-existing on wsl2-dell)
+#   2. Docker Desktop (verified running)
+#   3. VSCode + Dev Containers extension
+#   4. Vault (in docker-compose.j2)
+#   5. Portkey (in docker-compose.j2)
+#   6. LiteLLM (in docker-compose.j2)
+#   7. Ollama (explicit install + start)
+#   8. nomic-embed-text model (explicit pull — RAG requires this before first /ingest)
+#   9. qwen2.5-coder:7b + deepseek-r1:7b (inference models)
+#  10. Messaging service (Telegram — TBD, placeholder task below)
+#  11. NemoClaw itself (npm install -g nemoclaw)
+
+---
+
+- name: Verify Docker is running (pre-flight)
+  ansible.builtin.command: docker info
+  register: docker_info
+  failed_when: docker_info.rc != 0
+  changed_when: false
+
+- name: Verify Docker Compose is available (pre-flight)
+  ansible.builtin.command: docker compose version
+  register: compose_version
+  failed_when: compose_version.rc != 0
+  changed_when: false
+
+- name: Verify Node.js is installed (NemoClaw requires Node 18+)
+  ansible.builtin.command: node --version
+  register: node_version
+  failed_when: node_version.rc != 0
+  changed_when: false
+
+- name: Report Node.js version
+  ansible.builtin.debug:
+    msg: "Node.js {{ node_version.stdout }} — NemoClaw requires 18+"
+
+- name: Ensure Ollama is installed (wsl2-dell)
+  ansible.builtin.shell: |
+    which ollama || (curl -fsSL https://ollama.ai/install.sh | sh)
+  args:
+    executable: /bin/bash
+  register: ollama_install
+  changed_when: "'ollama' not in ollama_install.stdout"
+
+- name: Start Ollama service (background, if not running)
+  ansible.builtin.shell: |
+    pgrep ollama || (OLLAMA_HOST=0.0.0.0:11434 nohup ollama serve &>/tmp/ollama.log &)
+  args:
+    executable: /bin/bash
+  changed_when: false
+
+- name: Wait for Ollama to become ready
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:11434/api/tags"
+    method: GET
+    timeout: 5
+  register: ollama_ready
+  retries: 6
+  delay: 5
+  until: ollama_ready.status == 200
+
+- name: Pull nomic-embed-text embedding model
+  ansible.builtin.command: ollama pull nomic-embed-text
+  register: nomic_pull
+  changed_when: "'pulling' in nomic_pull.stdout or 'success' in nomic_pull.stdout"
+  # Explicit pull required — RAG service /ingest will fail without this model present.
+  # Previously left implicit (assumed to happen at docker compose up) — that was wrong.
+
+- name: Pull primary inference model (qwen2.5-coder:7b)
+  ansible.builtin.command: ollama pull qwen2.5-coder:7b
+  register: qwen_pull
+  changed_when: "'pulling' in qwen_pull.stdout or 'success' in qwen_pull.stdout"
+
+- name: Pull reasoning model (deepseek-r1:7b)
+  ansible.builtin.command: ollama pull deepseek-r1:7b
+  register: deepseek_pull
+  changed_when: "'pulling' in deepseek_pull.stdout or 'success' in deepseek_pull.stdout"
+
+- name: Render docker-compose.yml from template (wsl2-dell)
+  ansible.builtin.template:
+    src: ../templates/docker-compose.j2
+    dest: "{{ clio_root }}/docker-compose.yml"
+    mode: "0644"
+
+- name: Start compose stack (vault, litellm, portkey, rag, openclaw)
+  ansible.builtin.command:
+    cmd: docker compose up -d
+    chdir: "{{ clio_root }}"
+  register: compose_up
+  changed_when: "'Started' in compose_up.stdout or 'Created' in compose_up.stdout"
+
+- name: Wait for Vault to be healthy
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ vault_port }}/v1/sys/health"
+    method: GET
+    timeout: 5
+  register: vault_ready
+  retries: 6
+  delay: 5
+  until: vault_ready.status in [200, 429, 472, 473]
+
+- name: Wait for LiteLLM to be healthy
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ litellm_port }}/health"
+    method: GET
+    timeout: 5
+  register: litellm_ready
+  retries: 12
+  delay: 5
+  until: litellm_ready.status == 200
+
+- name: Wait for RAG service to be healthy
+  ansible.builtin.uri:
+    url: "http://127.0.0.1:{{ rag_port }}/healthz"
+    method: GET
+    timeout: 5
+  register: rag_ready
+  retries: 12
+  delay: 5
+  until: rag_ready.status == 200
+
+- name: Install NemoClaw globally via npm
+  ansible.builtin.command: npm install -g nemoclaw
+  register: nemoclaw_install
+  changed_when: "'added' in nemoclaw_install.stdout or 'updated' in nemoclaw_install.stdout"
+
+- name: Verify NemoClaw installed
+  ansible.builtin.command: nemoclaw --version
+  register: nemoclaw_version
+  failed_when: nemoclaw_version.rc != 0
+  changed_when: false
+
+- name: Report NemoClaw version
+  ansible.builtin.debug:
+    msg: "NemoClaw {{ nemoclaw_version.stdout }} installed successfully"
+
+- name: Symlink NemoClaw platform files into workspace (if present)
+  ansible.builtin.file:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    state: link
+    force: true
+  loop:
+    - src: "{{ clio_root }}/platforms/openclaw/IDENTITY.md"
+      dest: "{{ workspace }}/IDENTITY.md"
+    - src: "{{ clio_root }}/platforms/openclaw/SKILLS.md"
+      dest: "{{ workspace }}/SKILLS.md"
+    - src: "{{ clio_root }}/platforms/openclaw/TOOLS.md"
+      dest: "{{ workspace }}/TOOLS.md"
+    - src: "{{ clio_root }}/platforms/openclaw/HEARTBEAT.md"
+      dest: "{{ workspace }}/HEARTBEAT.md"
+  ignore_errors: true
+  # Platform files not yet written — will succeed once #3 is complete.
+
+- name: PLACEHOLDER — Messaging service (Telegram or equivalent)
+  ansible.builtin.debug:
+    msg: |
+      ⚠  Messaging service for NemoClaw not yet configured.
+      NemoClaw may prompt for a Telegram bot token or similar on first boot.
+      ACTION REQUIRED: Confirm which messaging service NemoClaw requires, then add task here.
+
+- name: Verify openclaw.json config is in workspace
+  ansible.builtin.stat:
+    path: "{{ workspace }}/openclaw.json"
+  register: openclaw_config
+
+- name: Report NemoClaw config status
+  ansible.builtin.debug:
+    msg: >-
+      {{ 'openclaw.json found in workspace ✓' if openclaw_config.stat.exists
+         else '⚠ openclaw.json missing — copy platforms/openclaw/openclaw.json to ' + workspace }}

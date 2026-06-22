@@ -1,0 +1,27 @@
+{
+  "mcpServers": {
+    "a2a": {
+      "command": "{{ ansible_env.HOME }}/{{ infra_dir }}/mcp/a2a/.venv/bin/python3",
+      "args": [
+        "{{ ansible_env.HOME }}/{{ infra_dir }}/mcp/a2a/p2p_relay.py"
+      ],
+      "env": {
+        "PATH": "{{ ansible_env.HOME }}/.local/bin:/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin",
+        "CLIO_ROOT": "{{ clio_root }}",
+        "AGENT_CMD": "{{ ansible_env.HOME }}/.local/bin/agy",
+        "AGY_DISPATCH_TIMEOUT": "120"
+      }
+    },
+    "Filesystem": {
+      "command": "npx",
+      "args": [
+        "-y",
+        "@modelcontextprotocol/server-filesystem",
+        "{{ clio_root }}",
+        "{{ ansible_env.HOME }}/Library/Application Support/Claude",
+        "{{ ansible_env.HOME }}/.claude",
+        "{{ ansible_env.HOME }}/{{ infra_dir }}"
+      ]
+    }
+  }
+}

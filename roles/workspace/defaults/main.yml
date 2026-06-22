@@ -1,0 +1,6 @@
+# roles/workspace/defaults/main.yml
+# Default variables for the workspace role.
+# Override in inventory/group_vars/ per host.
+
+clio_root: "/workspaces/Cliosphere"
+workspace: "{{ clio_root }}/state"

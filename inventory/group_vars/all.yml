@@ -1,0 +1,12 @@
+# infra/inventory/group_vars/all.yml
+# Variables shared across all hosts.
+
+clio_root: "/workspaces/Cliosphere"
+workspace: "{{ clio_root }}/state"
+embedding_model: "nomic-embed-text"
+chroma_collection: "clio_knowledge"
+rag_port: 8000
+openclaw_gateway_port: 18789
+vault_port: 8200
+litellm_port: 4000
+portkey_port: 8787

@@ -1,0 +1,36 @@
+# infra/playbooks/nemoclaw.yml
+# NemoClaw deployment playbook — wsl2-dell only.
+# Usage: ansible-playbook -i infra/inventory/hosts.yml infra/playbooks/nemoclaw.yml --limit wsl2-dell
+#
+# Runs full NemoClaw dependency chain:
+#   workspace role (dirs + symlinks) → nemoclaw role (Ollama + models + compose + NemoClaw install)
+
+---
+
+- name: Cliosphere workspace setup (pre-requisite)
+  hosts: wsl2
+  gather_facts: true
+  roles:
+    - workspace
+
+- name: Render environment files from templates
+  hosts: wsl2
+  gather_facts: false
+  tasks:
+    - name: Render .env from group_vars
+      ansible.builtin.template:
+        src: ../templates/env.j2
+        dest: "{{ clio_root }}/.env"
+        mode: "0600"
+
+    - name: Render docker-compose.yml from template
+      ansible.builtin.template:
+        src: ../templates/docker-compose.j2
+        dest: "{{ clio_root }}/docker-compose.yml"
+        mode: "0644"
+
+- name: Deploy NemoClaw and all dependencies
+  hosts: wsl2
+  gather_facts: false
+  roles:
+    - nemoclaw

@@ -1,0 +1,5 @@
+# roles/claude_desktop/defaults/main.yml
+# Default variables for the claude_desktop role.
+# Override in inventory/group_vars/ per host.
+
+infra_dir: cliosphere_infra

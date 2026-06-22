@@ -1,0 +1,9 @@
+# infra/inventory/group_vars/linux.yml
+# Linux-specific variables (WSL2 + VPS).
+# Ollama serves embeddings on port 11434.
+# host_type overridden per host in hosts.yml for vps vs wsl2.
+
+host_type: wsl2
+embedding_base_url: "http://127.0.0.1:11434"
+docker_network_mode: "host"
+ollama_base_url: "http://127.0.0.1:11434"

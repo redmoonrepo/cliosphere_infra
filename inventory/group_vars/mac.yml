@@ -1,0 +1,10 @@
+# infra/inventory/group_vars/mac.yml
+# Mac-specific variables (MacBook + Mac Mini).
+# MLX-LM serves embeddings on port 1234 (OpenAI-compatible).
+
+host_type: mac
+clio_root: "{{ ansible_env.HOME }}/Cliosphere"
+embedding_base_url: "http://host.docker.internal:1234"
+docker_network_mode: "bridge"
+ollama_base_url: ""  # Ollama not primary on Mac
+shell_profile: ".zshrc"

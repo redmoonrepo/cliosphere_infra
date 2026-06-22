@@ -1,0 +1,7 @@
+# roles/claude_desktop/handlers/main.yml
+
+---
+
+- name: Remind to restart Claude Desktop
+  ansible.builtin.debug:
+    msg: "✓ claude_desktop_config.json updated — restart Claude Desktop for changes to take effect"
